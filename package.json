@@ -19,8 +19,14 @@
   },
   "homepage": "https://github.com/anaclarav1337-hub/valorant-api#readme",
   "dependencies": {
+    "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.5",
     "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.0"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true
   }
 }
