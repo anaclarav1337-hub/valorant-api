@@ -13,7 +13,6 @@ const app = express();
 app.use(express.static("public"));
 app.use(express.json({ limit: "100kb" }));
 
-// Função auxiliar para validar e normalizar link do YouTube
 function normalizarYouTubeUrl(url) {
   if (typeof url !== "string") return null;
   const regexId = /^[a-zA-Z0-9_-]{11}$/;
@@ -23,15 +22,16 @@ function normalizarYouTubeUrl(url) {
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    let id = "";
 
     if (host === "youtu.be") {
-      id = parsed.pathname.split("/").filter(Boolean)[0];
-    } else if (host === "youtube.com" || host === "m.youtube.com") {
+      id = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
       if (parsed.pathname === "/watch") {
-        id = parsed.searchParams.get("v");
+        id = parsed.searchParams.get("v") || "";
       } else {
         const parts = parsed.pathname.split("/").filter(Boolean);
-        if (["embed", "shorts", "live"].includes(parts[0])) id = parts[1];
+        if (["embed", "shorts", "live"].includes(parts[0])) id = parts[1] || "";
       }
     }
 
@@ -41,28 +41,22 @@ function normalizarYouTubeUrl(url) {
   }
 }
 
-// Conectar as rotas com prefixo /api (usado pelo front-end)
 app.use("/api/usuarios", usuariosRoutes);
 app.use("/api/auth", authRoutes);
 
-// Conexão com o MongoDB
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB conectado!"))
-  .catch((erro) => console.log("Erro ao conectar ao MongoDB:", erro));
-
-// GET - listar agentes (compatível com registros antigos e novos do MongoDB)
-// GET - listar agentes (com trailers padrão para registros antigos sem trailerUrl)
+// GET - listar agentes
 app.get("/api/agentes", async (_req, res) => {
   try {
     const lista = await Agente.find().sort({ createdAt: -1 }).lean();
     const teclasPadrao = ["C", "Q", "E", "X"];
     const trailersPadrao = {
-      jett: "https://www.youtube.com/watch?v=TAAAWu2liT8",
-      sova: "https://www.youtube.com/watch?v=YQBJ9VJbh38",
-      vipe: "https://www.youtube.com/watch?v=xBQ4FpTRGkI",
+      jett: "https://youtu.be/xU2U73Tk-DM?si=E_-1tk4ihgPK2SZh",
+      sova: "https://www.youtube.com/watch?v=OZ76UP-c8Ao",
+      viper: "https://www.youtube.com/watch?v=9dOSy0EhLfQ",
+      sage: "https://www.youtube.com/watch?v=1aRwM_QsqQI",
       raze: "https://www.youtube.com/watch?v=ZGvz7jTVbc8",
-      omen: "https://www.youtube.com/watch?v=BXdTpUNCefk"
+      omen: "https://www.youtube.com/watch?v=_jJdWy6bDj4",
+      gekko: "https://www.youtube.com/watch?v=iYFh_XAXSPk"
     };
 
     const agentesFormatados = lista.map((agente) => {
@@ -88,6 +82,7 @@ app.get("/api/agentes", async (_req, res) => {
 
     res.json(agentesFormatados);
   } catch (erro) {
+    console.error("Erro ao listar agentes:", erro);
     res.status(500).json({ mensagem: "Erro ao listar agentes" });
   }
 });
@@ -100,7 +95,7 @@ app.get("/api/agentes/:id", async (req, res) => {
       return res.status(404).json({ mensagem: "Agente não encontrado" });
     }
     res.json(agente);
-  } catch (erro) {
+  } catch {
     res.status(400).json({ mensagem: "ID inválido" });
   }
 });
@@ -124,6 +119,7 @@ app.post("/api/agentes", autenticarToken, autorizarAdmin, async (req, res) => {
     await novoAgente.save();
     res.status(201).json(novoAgente);
   } catch (erro) {
+    console.error("Erro no POST /api/agentes:", erro);
     res.status(400).json({ mensagem: "Erro ao cadastrar agente" });
   }
 });
@@ -131,13 +127,18 @@ app.post("/api/agentes", autenticarToken, autorizarAdmin, async (req, res) => {
 // PUT - atualizar agente (somente admin)
 app.put("/api/agentes/:id", autenticarToken, autorizarAdmin, async (req, res) => {
   try {
+    const trailerUrl = normalizarYouTubeUrl(req.body.trailerUrl);
+    if (!trailerUrl) {
+      return res.status(400).json({ mensagem: "Informe um link válido do YouTube." });
+    }
+
     const agente = await Agente.findByIdAndUpdate(
       req.params.id,
       {
         nome: req.body.nome,
         funcao: req.body.funcao,
         nacionalidade: req.body.nacionalidade,
-        trailerUrl: req.body.trailerUrl,
+        trailerUrl,
         habilidades: req.body.habilidades
       },
       { returnDocument: "after", runValidators: true }
@@ -161,12 +162,11 @@ app.delete("/api/agentes/:id", autenticarToken, autorizarAdmin, async (req, res)
       return res.status(404).json({ mensagem: "Agente não encontrado" });
     }
     res.json({ mensagem: "Agente excluído com sucesso" });
-  } catch (erro) {
+  } catch {
     res.status(400).json({ mensagem: "Erro ao excluir agente" });
   }
 });
 
-// DEPOIS (use isto no lugar):
 app.use((req, res) => {
   if (req.path.startsWith("/api/")) {
     return res.status(404).json({ mensagem: "Rota não encontrada" });
@@ -174,6 +174,12 @@ app.use((req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-app.listen(3000, () => {
-  console.log("Servidor rodando em http://localhost:3000");
-});
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log("MongoDB conectado!");
+    app.listen(3000, () => {
+      console.log("Servidor rodando em http://localhost:3000");
+    });
+  })
+  .catch((erro) => console.log("Erro ao conectar ao MongoDB:", erro));
